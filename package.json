@@ -1,0 +1,21 @@
+{
+  "name": "galleon-alley",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test server/engine.test.js server/ai.test.js server/server.test.js",
+    "test:e2e": "node e2e/play.mjs && node e2e/computer.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "playwright": "^1.55.0"
+  }
+}

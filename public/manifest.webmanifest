@@ -1,0 +1,9 @@
+{
+  "name": "Galleon Alley",
+  "short_name": "Galleon Alley",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e2a22",
+  "theme_color": "#0e2a22",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
