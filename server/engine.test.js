@@ -190,6 +190,86 @@ test('houses, hotels, even building, and the bank limits', () => {
   assert.equal(hotel.players[0].money, before + 50)
 })
 
+test('no rent is due while the owner is in Azkaban', () => {
+  let g = game([1, 2])
+  g.ownership[3].ownerId = 'b'
+  g.players[1].jailed = true
+  g.players[1].position = 10
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 3)
+  assert.equal(g.players[0].money, START_MONEY)
+  assert.equal(g.players[1].money, START_MONEY)
+  assert.match(g.log.join('\n'), /Hermione is in Azkaban, so no rent is due/)
+  assert.equal(g.phase, 'post_roll')
+
+  g = game([1, 2])
+  g.ownership[3].ownerId = 'b'
+  g.players[1].position = 10
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].money, START_MONEY - 4)
+  assert.equal(g.players[1].money, START_MONEY + 4)
+
+  g = game([2, 3])
+  g.ownership[5].ownerId = 'b'
+  g.ownership[15].ownerId = 'b'
+  g.players[1].jailed = true
+  g.players[1].position = 10
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 5)
+  assert.equal(g.players[0].money, START_MONEY)
+  assert.equal(g.players[1].money, START_MONEY)
+  assert.match(g.log.at(-1), /Hermione is in Azkaban, so no rent is due/)
+
+  g = game([2, 3])
+  g.players[0].position = 7
+  g.ownership[12].ownerId = 'b'
+  g.ownership[28].ownerId = 'b'
+  g.players[1].jailed = true
+  g.players[1].position = 10
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 12)
+  assert.equal(g.players[0].money, START_MONEY)
+  assert.equal(g.players[1].money, START_MONEY)
+  assert.match(g.log.join('\n'), /Hermione is in Azkaban, so no rent is due/)
+
+  g = game([3, 4])
+  scriptDeck(g, 'chance', ['op-forest'])
+  g.ownership[39].ownerId = 'b'
+  g.ownership[39].level = 1
+  g.bankHouses -= 1
+  g.players[1].jailed = true
+  g.players[1].position = 10
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 39)
+  assert.equal(g.players[0].money, START_MONEY)
+  assert.equal(g.players[1].money, START_MONEY)
+  assert.match(g.log.join('\n'), /Hermione is in Azkaban, so no rent is due/)
+
+  g = game([2, 3])
+  g.players[0].position = 31
+  scriptDeck(g, 'chance', ['op-rail-a'])
+  g.ownership[5].ownerId = 'b'
+  g.players[1].jailed = true
+  g.players[1].position = 10
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 5)
+  assert.equal(g.players[0].money, START_MONEY + SALARY)
+  assert.equal(g.players[1].money, START_MONEY)
+  assert.match(g.log.join('\n'), /Hermione is in Azkaban, so no rent is due/)
+
+  g = game([3, 4, 5, 5])
+  scriptDeck(g, 'chance', ['op-util'])
+  g.ownership[12].ownerId = 'b'
+  g.players[1].jailed = true
+  g.players[1].position = 10
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 12)
+  assert.equal(g.players[0].money, START_MONEY)
+  assert.equal(g.players[1].money, START_MONEY)
+  assert.equal(g.diceQueue.length, 2)
+  assert.match(g.log.join('\n'), /Hermione is in Azkaban, so no rent is due/)
+})
+
 test('routes and works charge the classic dice and count rents', () => {
   let g = game([2, 3])
   g.ownership[5].ownerId = 'b'

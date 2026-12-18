@@ -387,6 +387,11 @@ function resolveOwnable(state, player, pos, opts) {
     finishMove(state)
     return
   }
+  if (owner.jailed) {
+    log(state, `${owner.name} is in Azkaban, so no rent is due.`)
+    finishMove(state)
+    return
+  }
   const rent = computeRent(state, pos, opts)
   if (rent <= 0) {
     log(state, `${space.name} is mortgaged. No rent is due.`)
@@ -470,7 +475,8 @@ function applyCard(state, player, effect) {
       }
       if (effect.utilityMode === 'card10x') {
         const own = state.ownership[dest]
-        const owed = own.ownerId && own.ownerId !== player.id && !own.mortgaged
+        const owner = own.ownerId ? getPlayer(state, own.ownerId) : null
+        const owed = owner && owner.id !== player.id && !owner.bankrupt && !owner.jailed && !own.mortgaged
         if (owed) {
           const [d1, d2] = rollPair(state, 'utility')
           opts.diceSum = d1 + d2

@@ -11,6 +11,9 @@ import { tokenSvg } from '/js/tokens.js'
 const app = document.querySelector('#app')
 const toastEl = document.querySelector('#toast')
 const fmt = new Intl.NumberFormat('en-US')
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const HOUSE_SVG = '<svg class="bld house" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .6 15.4 7.2h-2.6V15.4H3.2V7.2H.6Z"/></svg>'
+const HOTEL_SVG = '<svg class="bld hotel" viewBox="0 0 24 20" aria-hidden="true"><path d="M1 19.2V9.2L6 5.6V9.2h17v10Z"/><path class="tower" d="M8 9.2V3.2h8v6"/><path class="roof" d="M6.6 3.3 12 .4l5.4 2.9"/><path class="gold" d="M10.2 6.4v5.2M13.8 6.4v5.2M10.2 9H13.8"/></svg>'
 const GROUP_ORDER = ['brown', 'lightblue', 'pink', 'orange', 'red', 'yellow', 'green', 'blue']
 const PIP_ON = {
   1: [4],
@@ -35,6 +38,11 @@ const ui = {
   logSeen: 0,
   potPulse: false,
   diceRolling: false,
+  diceFlash: '',
+  hop: null,
+  landed: null,
+  deltas: [],
+  freshSpaces: new Set(),
   animPos: {},
   animating: false,
   lock: false,
@@ -219,6 +227,67 @@ async function wakeAndConnect() {
   }
 }
 
+function economyOf(game) {
+  const money = {}
+  const levels = {}
+  if (!game) return { money, pot: 0, levels }
+  for (const p of game.players) money[p.id] = p.money
+  for (const [index, record] of Object.entries(game.ownership || {})) levels[index] = record.level || 0
+  return { money, pot: game.pot || 0, levels }
+}
+
+function queueMotion(prev, game) {
+  ui.deltas = []
+  ui.freshSpaces = new Set()
+  if (!game || reduceMotion()) return
+  for (const p of game.players) {
+    if (prev.money[p.id] == null) continue
+    const diff = p.money - prev.money[p.id]
+    if (diff) ui.deltas.push({ kind: 'player', id: p.id, amount: diff })
+  }
+  const potDiff = (game.pot || 0) - prev.pot
+  if (potDiff) ui.deltas.push({ kind: 'pot', amount: potDiff })
+  for (const [index, record] of Object.entries(game.ownership || {})) {
+    if ((record.level || 0) > (prev.levels[index] || 0)) ui.freshSpaces.add(Number(index))
+  }
+}
+
+function deltaLabel(amount) {
+  const sign = amount > 0 ? '+' : '−'
+  return `${sign}${fmt.format(Math.abs(amount))} G`
+}
+
+function flushMotion() {
+  const board = document.querySelector('#board')
+  for (const delta of ui.deltas) {
+    const host = delta.kind === 'pot'
+      ? board?.querySelector('.pot')
+      : document.querySelector(`.chip[data-player="${CSS.escape(delta.id)}"]`)
+    if (!host) continue
+    const node = document.createElement('span')
+    node.className = `delta ${delta.amount > 0 ? 'up' : 'down'}`
+    node.textContent = deltaLabel(delta.amount)
+    host.appendChild(node)
+    setTimeout(() => node.remove(), 950)
+  }
+  ui.deltas = []
+  if (ui.freshSpaces.size) {
+    const fresh = ui.freshSpaces
+    setTimeout(() => {
+      if (ui.freshSpaces === fresh) ui.freshSpaces = new Set()
+    }, 700)
+  }
+  if (ui.landed != null) {
+    const landed = ui.landed
+    setTimeout(() => {
+      if (ui.landed === landed) {
+        ui.landed = null
+        document.querySelector('.space.landed')?.classList.remove('landed')
+      }
+    }, 420)
+  }
+}
+
 async function onState(msg) {
   ui.lock = false
   ui.connected = true
@@ -227,6 +296,7 @@ async function onState(msg) {
   const prevTurn = model?.game?.turn
   const prevLog = model?.game?.log || []
   const prevPot = model?.game?.pot || 0
+  const prevEconomy = economyOf(model?.game)
   model = msg
   const restarted = Boolean(msg.game && prevTurn > 1 && msg.game.turn === 1)
   if (restarted) {
@@ -237,6 +307,8 @@ async function onState(msg) {
     ui.diceSeen = 0
     ui.logSeen = msg.game.log?.length || 0
     ui.potPulse = false
+    ui.diceFlash = ''
+    ui.freshSpaces = new Set()
   }
   if (first || !msg.game) {
     if (msg.game) {
@@ -256,12 +328,14 @@ async function onState(msg) {
   const dice = msg.game.lastDice
   if (dice && dice.seq !== ui.diceSeen) {
     ui.diceSeen = dice.seq
-    ui.diceRolling = true
-    navigator.vibrate?.(18)
+    ui.diceRolling = !reduceMotion()
+    ui.diceFlash = dice.d1 === dice.d2 ? (dice.d1 === 1 ? 'snake' : 'doubles') : ''
+    navigator.vibrate?.(dice.d1 === dice.d2 ? 28 : 14)
     setTimeout(() => {
       ui.diceRolling = false
-      document.querySelectorAll('.die').forEach((el) => el.classList.remove('rolling'))
-    }, 680)
+      document.querySelectorAll('.die.rolling').forEach((el) => el.classList.remove('rolling'))
+    }, 460)
+    setTimeout(() => { ui.diceFlash = '' }, 900)
   }
   const move = msg.game.lastMove
   if (move && move.id !== ui.seenMove && move.path?.length) {
@@ -272,21 +346,37 @@ async function onState(msg) {
     ui.animating = false
     syncPos(msg.game)
   }
+  if (!first && !restarted) queueMotion(prevEconomy, msg.game)
+  else ui.deltas = []
   render()
 }
 
 async function runMove(move) {
   const gen = ++animGen
-  ui.animPos[move.playerId] = move.from
   ui.animating = true
+  ui.hop = null
+  ui.landed = null
+  if (reduceMotion()) {
+    ui.animPos[move.playerId] = move.to
+    ui.animating = false
+    ui.landed = move.to
+    return
+  }
+  ui.animPos[move.playerId] = move.from
   render()
+  const teleport = Boolean(move.teleport)
   for (const step of move.path) {
     if (gen !== animGen) return
     ui.animPos[move.playerId] = step
+    ui.hop = { id: move.playerId, kind: teleport ? 'swoop' : 'hop' }
     paintTokens()
-    await sleep(move.teleport ? 160 : 110)
+    if (teleport) document.querySelector(`.space[data-i="${step}"]`)?.classList.add('jailflash')
+    await sleep(teleport ? 280 : 125)
   }
-  if (gen === animGen) ui.animating = false
+  if (gen !== animGen) return
+  ui.animating = false
+  ui.hop = null
+  ui.landed = move.to
 }
 
 function announceHouseRules(previous, next) {
@@ -323,7 +413,11 @@ function cellOf(i) {
 function dieFace(n, rolling) {
   const on = new Set(PIP_ON[n] || [])
   const pips = Array.from({ length: 9 }, (_, i) => `<i class="pipface${on.has(i) ? ' on' : ''}"></i>`).join('')
-  return `<div class="die${rolling ? ' rolling' : ''}" aria-label="Die showing ${n || 'nothing'}">${pips}</div>`
+  const classes = ['die']
+  if (rolling) classes.push('rolling')
+  if (ui.diceFlash) classes.push(ui.diceFlash)
+  const spark = ui.diceFlash === 'snake' ? '<span class="spark" aria-hidden="true"></span>' : ''
+  return `<div class="${classes.join(' ')}" aria-label="Die showing ${n || 'nothing'}">${pips}${spark}</div>`
 }
 
 function playersHere(index) {
@@ -334,10 +428,14 @@ function playersHere(index) {
     .join('')
 }
 
-function pips(level) {
+function buildingsHtml(index, level) {
   if (!level) return ''
-  if (level === 5) return '<i class="pip hotel"></i>'
-  return Array.from({ length: level }, () => '<i class="pip"></i>').join('')
+  const fresh = ui.freshSpaces.has(index) ? ' fresh' : ''
+  if (level === 5) {
+    return `<span class="buildings hotel-mark${fresh}" aria-label="Hotel">${HOTEL_SVG}</span>`
+  }
+  const houses = Array.from({ length: level }, () => HOUSE_SVG).join('')
+  return `<span class="buildings${fresh}" aria-label="${level} ${level === 1 ? 'house' : 'houses'}">${houses}</span>`
 }
 
 function spaceHtml(i) {
@@ -349,6 +447,8 @@ function spaceHtml(i) {
   const classes = ['space', pos.side === 'corner' ? 'corner' : `side-${pos.side}`]
   if (owner) classes.push('owned')
   if (record?.mortgaged) classes.push('mortgaged')
+  if (record?.level) classes.push('built')
+  if (ui.landed === i) classes.push('landed')
   const me = mePlayer()
   if (me && ui.animPos[me.id] === i) classes.push('here')
   const css = [
@@ -364,12 +464,14 @@ function spaceHtml(i) {
   else if (space.kind === 'gotojail') inner = `<span class="label">TO<small>Azkaban</small></span>`
   else {
     inner = `${style ? '<i class="bar"></i>' : ''}<span class="label">${esc(space.short)}</span>`
-    if (record?.level) inner += `<span class="pips">${pips(record.level)}</span>`
+    if (record?.level) inner += buildingsHtml(i, record.level)
     if (record?.mortgaged) inner += '<span class="flag">M</span>'
   }
   inner += `<span class="tokens">${playersHere(i)}</span>`
-  const label = `${space.name}${owner ? `, owned by ${owner.name}` : ''}${record?.mortgaged ? ', mortgaged' : ''}`
-  return `<button class="${classes.join(' ')}" style="${css}" data-act="space" data-i="${i}" aria-label="${esc(label)}">${inner}</button>`
+  const built = record?.level === 5 ? ', hotel' : record?.level ? `, ${record.level} houses` : ''
+  const label = `${space.name}${owner ? `, owned by ${owner.name}` : ''}${built}${record?.mortgaged ? ', mortgaged' : ''}`
+  const housesAttr = record?.level ? ` data-houses="${record.level}"` : ''
+  return `<button class="${classes.join(' ')}" style="${css}" data-act="space" data-i="${i}"${housesAttr} aria-label="${esc(label)}">${inner}</button>`
 }
 
 function boardHtml() {
@@ -511,17 +613,17 @@ function deedHtml(index) {
     const now = record?.ownerId && !record.mortgaged ? (record.level === 0 ? 0 : record.level + 1) : -1
     body = `<p>${esc(style.label)} set · deed ${galleons(space.price)} · houses ${galleons(space.house)} each</p>
       <table class="rent-table">${rows.map((row, i) => `<tr class="${i === now || (record?.level === 0 && i === 0 && record?.ownerId && !record.mortgaged) ? 'now' : ''}"><td>${row[0]}</td><td>${galleons(row[1])}</td></tr>`).join('')}</table>
-      <p>Mortgage value ${galleons(space.mortgage)}. Owner: ${esc(owner)}${record?.mortgaged ? ' · mortgaged' : ''}.</p>`
+      <p>Mortgage value ${galleons(space.mortgage)}. Owner: ${esc(owner)}${record?.mortgaged ? ' · mortgaged' : ''}. No rent is due while the owner is in Azkaban.</p>`
   } else if (space.kind === 'railroad') {
-    body = `<p>Fare is 25, 50, 100, or 200 Galleons for 1 to 4 routes. A mortgaged route pays nothing, but still counts toward the fare.</p><p>Deed ${galleons(space.price)}. Owner: ${esc(owner)}${record?.mortgaged ? ' · mortgaged' : ''}.</p>`
+    body = `<p>Fare is 25, 50, 100, or 200 Galleons for 1 to 4 routes. A mortgaged route pays nothing, but still counts toward the fare. No fare is due while the owner is in Azkaban.</p><p>Deed ${galleons(space.price)}. Owner: ${esc(owner)}${record?.mortgaged ? ' · mortgaged' : ''}.</p>`
   } else if (space.kind === 'utility') {
-    body = `<p>If one works is owned, rent is 4 times the dice. If both are owned, rent is 10 times the dice.</p><p>Deed ${galleons(space.price)}. Owner: ${esc(owner)}${record?.mortgaged ? ' · mortgaged' : ''}.</p>`
+    body = `<p>If one works is owned, rent is 4 times the dice. If both are owned, rent is 10 times the dice. No rent is due while the owner is in Azkaban.</p><p>Deed ${galleons(space.price)}. Owner: ${esc(owner)}${record?.mortgaged ? ' · mortgaged' : ''}.</p>`
   } else if (space.kind === 'tax' && space.tax === 'income') {
     body = '<p>Pay 200 Galleons, or 10% of your worth. Worth counts your Galleons, the printed price of every deed you hold, and what you paid for houses and hotels. The payment goes into the middle pot.</p>'
   } else if (space.kind === 'tax') {
     body = `<p>Pay ${galleons(space.amount)} for a wand permit. The payment goes into the middle pot.</p>`
   } else if (space.kind === 'go') body = '<p>Passing Platform 9¾ pays 200 Galleons. Landing directly on it pays 500 Galleons in all, not 200 and then 500. A card that advances you here lands you on it and pays 500.</p>'
-  else if (space.kind === 'jail') body = '<p>Passing through is only a visit. If you were sent here, pay 50 Galleons, use a pardon, or roll doubles. On the third miss you pay 50 and move the roll you just threw. A double that frees you does not grant another turn. Double ones still pay 500 Galleons.</p>'
+  else if (space.kind === 'jail') body = '<p>Passing through is only a visit. If you were sent here, pay 50 Galleons, use a pardon, or roll doubles. On the third miss you pay 50 and move the roll you just threw. A double that frees you does not grant another turn. Double ones still pay 500 Galleons. While you are held here you may still trade and build, but your deeds collect no rent.</p>'
   else if (space.kind === 'free') body = `<p>The middle pot holds ${galleons(model.game.pot || 0)}. Land here and you collect it. Ministry levies and wand permits fill the pot. Other payments still go to the vault.</p>`
   else if (space.kind === 'gotojail') body = '<p>Go to Azkaban. Do not pass Platform 9¾ and do not collect 200 Galleons. Your turn ends.</p>'
   else if (space.kind === 'chance') body = '<p>Draw an Owl Post card. The owl is full of sudden journeys, fines, and the odd pardon.</p>'
@@ -648,10 +750,10 @@ function rulesHtml() {
   return `<div class="sheet-top"><h2>How to play</h2><button class="tiny" data-act="close" aria-label="Close">✕</button></div>
     <p>Each player starts with 1,480 Galleons. Passing Platform 9¾ pays 200 Galleons. Landing directly on Platform 9¾ pays 500 Galleons in all. Roll both dice. Doubles let you roll again, and double ones (1 and 1) pay 500 Galleons at once. Three doubles in a row send you to Azkaban. The host can add computer players. They buy, bid, build, mortgage, and answer trades on their own.</p>
     <p>Landing on an unclaimed deed, you may buy it for the printed price. If you do not, it is auctioned in turn order. A bid is binding. The high bidder pays the vault.</p>
-    <p>Rent is due when you land on another player's deed. A full color set with no mortgage and no buildings charges double the bare rent. Houses must stay even across the set, never more than one apart. The vault has 32 houses and 12 hotels. A hotel replaces four houses. You cannot break a hotel unless the vault has four houses to give back.</p>
+    <p>Rent is due when you land on another player's deed, unless that owner is in Azkaban. Then no rent is due on their streets, routes, or works, even if a card sent you there. A full color set with no mortgage and no buildings charges double the bare rent. Houses must stay even across the set, never more than one apart. The vault has 32 houses and 12 hotels. A hotel replaces four houses. You cannot break a hotel unless the vault has four houses to give back.</p>
     <p>Routes (the Hogwarts Express, Knight Bus, Floo Network, and Portkey Dock) charge 25, 50, 100, or 200 Galleons. Potionworks and Broomworks charge 4 times the dice, or 10 times if both are owned. An Owl Post card that sends you to a works always charges 10 times a fresh roll.</p>
     <p>The Ministry levy is 200 Galleons or 10% of your worth, your choice. A wand permit is 75. Both payments go into the pot in the middle of the board. Land on the Room of Requirement and you collect the whole pot.</p>
-    <p>In Azkaban, pay 50, spend a pardon, or roll doubles. After three failed rolls you pay 50 and move that roll. A double that frees you does not earn another turn. You may still trade, build, and collect rent while you wait.</p>
+    <p>In Azkaban, pay 50, spend a pardon, or roll doubles. After three failed rolls you pay 50 and move that roll. A double that frees you does not earn another turn. You may still trade and build while you wait. Your deeds collect no rent until you leave.</p>
     <p>Mortgage a deed for half its price. Lift the mortgage for that sum plus 10%, rounded to the nearest Galleon. Sell every house on a color set before mortgaging or trading any street in it.</p>
     <p>If you cannot pay, mortgage or sell buildings, or make a trade, then pay. If you still cannot, you are ruined. The player you owe receives your Galleons, deeds, and pardons. Houses are sold to the vault for half price and that money goes with the estate. If you owe the vault, the deeds return to it. The last player left wins.</p>
     <div class="stack"><button class="ghost" data-act="close">Close</button></div>`
@@ -674,7 +776,7 @@ function modalHtml() {
   } else if (which === 'card') {
     const card = model.game.lastCard
     const title = card.deck === 'chance' ? 'Owl Post' : 'Gringotts'
-    inner = `<div class="sheet-top"><h2>${title}</h2></div><div class="card-face">${esc(card.text)}</div><div class="stack"><button class="primary" data-act="dismiss-card">Continue</button></div>`
+    inner = `<div class="sheet-top"><h2>${title}</h2></div><div class="card-face reveal">${esc(card.text)}</div><div class="stack"><button class="primary" data-act="dismiss-card">Continue</button></div>`
   } else if (which === 'win') {
     const winner = model.game.players.find((p) => p.id === model.game.winnerId)
     const host = model.lobby.hostId === model.you
@@ -694,7 +796,12 @@ function modalHtml() {
         <button class="ghost" data-act="close">Close</button>
       </div>`
   }
-  return `<div class="backdrop" data-act="close"></div><div class="sheet" role="dialog">${inner}</div>`
+  const lively = which === 'card' || which === 'win' ? ' rise' : ''
+  const winner = which === 'win' && model.game.winnerId && !reduceMotion()
+  const confetti = winner
+    ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>`
+    : ''
+  return `${confetti}<div class="backdrop" data-act="close"></div><div class="sheet${lively}" role="dialog">${inner}</div>`
 }
 
 function tokenPicker(taken = new Set()) {
@@ -798,6 +905,7 @@ function renderTable() {
   const root = document.querySelector('#modalRoot')
   const typingModal = root.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')
   if (!typingModal) root.innerHTML = modalHtml()
+  flushMotion()
 }
 
 function paintBoard() {
@@ -815,9 +923,10 @@ function paintTokens() {
     if (p.bankrupt) continue
     const slot = board.querySelector(`.space[data-i="${ui.animPos[p.id]}"] .tokens`)
     if (!slot) continue
+    const hop = ui.hop?.id === p.id ? ` ${ui.hop.kind}` : ''
     slot.insertAdjacentHTML(
       'beforeend',
-      `<span class="mini${p.id === model.you ? ' me' : ''}" style="background:${p.color};color:#fff">${tokenSvg(p.token)}</span>`,
+      `<span class="mini${p.id === model.you ? ' me' : ''}${hop}" style="background:${p.color};color:#fff">${tokenSvg(p.token)}</span>`,
     )
   }
   const me = mePlayer()
