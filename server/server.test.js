@@ -104,7 +104,8 @@ test('two players stay in sync across a refresh and a server restart', async () 
     actor.ws.send(JSON.stringify({ type: 'action', action: { type: 'buy' } }))
     const bought = await until(other, (msg) => msg.game?.ownership?.[3]?.ownerId === first)
     const buyer = bought.game.players.find((p) => p.id === first)
-    assert.equal(buyer.money, 1440)
+    assert.equal(buyer.money, 1420)
+    assert.equal(bought.game.pot, 0)
 
     other.ws.send(JSON.stringify({ type: 'action', action: { type: 'roll' } }))
     await new Promise((resolve) => setTimeout(resolve, 150))
@@ -113,7 +114,7 @@ test('two players stay in sync across a refresh and a server restart', async () 
     harry.ws.terminate()
     const again = track(await connect(port, created))
     const restored = await again.state()
-    assert.equal(restored.game.players.find((p) => p.id === first).money, 1440)
+    assert.equal(restored.game.players.find((p) => p.id === first).money, 1420)
 
     for (const socket of sockets) socket.terminate()
     await new Promise((resolve) => server.close(resolve))
@@ -123,7 +124,7 @@ test('two players stay in sync across a refresh and a server restart', async () 
       const back = await connect(port2, created)
       const persisted = await back.state()
       assert.equal(persisted.game.ownership[3].ownerId, first)
-      assert.equal(persisted.game.players.find((p) => p.id === first).money, 1440)
+      assert.equal(persisted.game.players.find((p) => p.id === first).money, 1420)
       back.ws.terminate()
     } finally {
       await new Promise((resolve) => restarted.close(resolve))
@@ -163,8 +164,8 @@ test('the host can add computers and one of them takes a turn', async () => {
     assert.equal(started.game.players.length, 2)
     const first = started.game.players[started.game.current].name
     if (first === 'Prefect') {
-      const moved = await until(harry, (msg) => msg.game.log.some((line) => line.startsWith('Prefect')))
-      assert.match(moved.game.log.at(-1), /Prefect/)
+      const moved = await until(harry, (msg) => msg.game.log.some((line) => /^Prefect (rolls|buys|bids|lands|pays)/.test(line)))
+      assert.match(moved.game.log.join('\n'), /Prefect (rolls|buys|bids|lands|pays)/)
     } else {
       assert.equal(started.legal.roll, true)
     }

@@ -91,6 +91,17 @@ test('a computer chooses the smaller levy, leaves Azkaban, and bids up to a ceil
   assert.ok(bid.amount >= 1 && bid.amount <= 60)
 })
 
+test('a computer still pays the smaller levy into the middle pot', () => {
+  let g = game([1, 3])
+  g = must(g, 'p', { type: 'roll' })
+  assert.equal(g.phase, 'tax')
+  const choice = chooseAction(g, 'p')
+  assert.deepEqual(choice, { type: 'tax', choice: 'percent' })
+  g = must(g, 'p', choice)
+  assert.equal(g.pot, 148)
+  assert.equal(g.players[0].money, 1480 - 148)
+})
+
 test('a computer mortgages to pay, then builds on a color set', () => {
   const g = game()
   g.phase = 'debt'
@@ -164,7 +175,7 @@ test('two computers and a person can play without breaking the bank', () => {
       { id: 'p', name: 'Prefect', token: 'owl' },
       { id: 's', name: 'Seeker', token: 'broom' },
     ],
-    { seed: 11, shuffleTurn: true },
+    { seed: 17, shuffleTurn: true },
   )
   const memory = { proposed: [] }
   let trades = 0

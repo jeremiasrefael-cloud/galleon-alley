@@ -2,7 +2,7 @@
 
 A live board game for two to six phones. One person hosts a table and sends a link. Everyone else opens it and plays on their own screen. The board, the dice, and the money stay in step.
 
-Galleons are the currency. The deeds are wizarding places: Privet Drive, Diagon Alley, the Hogwarts houses, the Ministry, and the rest. Routes are the Hogwarts Express, the Knight Bus, the Floo Network, and the Portkey Dock. The works are Potionworks and Broomworks. Owl Post and Gringotts are the two card decks. Azkaban is the holding cell. The Room of Requirement does nothing when you land on it.
+Galleons are the currency. The deeds are wizarding places: Privet Drive, Diagon Alley, the Hogwarts houses, the Ministry, and the rest. Routes are the Hogwarts Express, the Knight Bus, the Floo Network, and the Portkey Dock. The works are Potionworks and Broomworks. Owl Post and Gringotts are the two card decks. Azkaban is the holding cell. The Room of Requirement pays out the pot in the middle of the board.
 
 This is an unofficial game. It is not affiliated with Warner Bros. or the creators of the books. The pictures are original drawings.
 
@@ -20,14 +20,16 @@ Tokens are a wand, an owl, a broomstick, a snitch, a sorting hat, and a cauldron
 ## What the match does
 
 - 40 spaces, two dice, and a second roll when the dice match. Three matches in a row send you to Azkaban. You do not move and you do not collect anything for that roll.
-- Passing or landing on Platform 9¾ pays 200 Galleons once.
+- Each player starts with 1,480 Galleons.
+- Passing Platform 9¾ pays 200 Galleons. Landing directly on Platform 9¾ pays 500 Galleons in all, not 200 and then 500. A card that says to advance there lands on it and pays 500.
+- Double ones (1 and 1) pay 500 Galleons at once. The roll is still a double: you roll again, unless it is your third double in a row, which sends you to Azkaban. You keep the 500.
 - An unclaimed deed can be bought for the printed price. If you refuse, it is auctioned.
 - Rent is the printed rent. A full color set with no buildings and no mortgage charges double the bare rent.
 - Houses must stay even across a color set, never more than one step apart. The vault holds 32 houses and 12 hotels. A hotel is the fifth building and returns four houses to the vault. You cannot break a hotel unless the vault has four houses to give back.
 - One route charges 25, two charge 50, three charge 100, and four charge 200. A mortgaged route pays nothing, but it still counts.
 - One works charges 4 times the dice. Both charge 10 times the dice.
 - Owl Post and Gringotts use the familiar 16-card decks, written in original wording: journeys, repairs, a fine, a gift, a pardon, and a trip to Azkaban. A card that sends you to the nearest works charges 10 times a fresh roll when that works is owned. A card that sends you to the nearest route charges double fare when that route is owned.
-- The Ministry levy is 200 Galleons, or 10% of what you are worth, your choice. Worth is your cash, the printed price of every deed you hold (mortgaged or not), and the cost of your houses and hotels. A wand permit is 75.
+- The Ministry levy is 200 Galleons, or 10% of what you are worth, your choice. Worth is your cash, the printed price of every deed you hold (mortgaged or not), and the cost of your houses and hotels. A wand permit is 75. Both of those tax payments go into the pot in the middle of the board. Land on the Room of Requirement and you collect whatever is in the pot. The pot then returns to zero. Other payments still go to the vault or to another player.
 - In Azkaban you pay 50, spend a pardon, or roll doubles. On the third miss you pay 50 and move that roll. A double that frees you does not earn another turn. You may still buy buildings, trade, and collect rent while you wait.
 - Mortgage a deed for half its printed price. Lift the mortgage for that sum plus 10%, rounded to the nearest Galleon. The only price this rounding changes is Hogwarts Castle: half is 175, the interest is 18, and lifting it costs 193. Sell every house on a color set before mortgaging one of its streets.
 - Players can trade deeds, Galleons, and pardons. A street in a color set cannot be traded while any building stands on that set. A mortgaged deed can be traded. The new holder immediately pays the vault 10% interest.
@@ -44,7 +46,7 @@ Tokens are a wand, an owl, a broomstick, a snitch, a sorting hat, and a cauldron
 - Going bankrupt sells every building at half price in one step. A hotel is sold as a hotel even if the vault has fewer than four houses. Choosing to sell a hotel on your own turn still needs four houses in the vault.
 - You may resign. If you owe someone, they receive the estate. Otherwise the deeds return to the vault. You cannot resign during an auction, during an open trade, or while someone else is settling a debt.
 - Only the player to move may build, mortgage, or offer a trade. During a debt, the player who owes may raise money but may not build or lift a mortgage. During an auction, anyone may mortgage, sell buildings, or offer a trade, and nobody may build.
-- The Room of Requirement does not collect a pool of fines. There is no third die.
+- The middle pot collects only the Ministry levy and the wand permit. There is no third die.
 
 ## Run it on a computer
 

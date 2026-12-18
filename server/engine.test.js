@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CHANCE, CHEST, SPACES } from '../shared/board.js'
+import { CHANCE, CHEST, DOUBLE_ONES, GO_LANDING, SALARY, SPACES, START_MONEY } from '../shared/board.js'
 import { apply, audit, createGame, legal, toPublicState, totalWorth } from './engine.js'
 
 function game(dice = [], names = [
@@ -59,20 +59,32 @@ test('board has the classic 40 spaces and 16-card decks', () => {
   )
 })
 
-test('passing Platform 9¾ pays 200 once, including an exact landing', () => {
-  let g = game([3, 2])
+test('passing Platform 9¾ pays 200, and landing on it pays 500 once', () => {
+  let g = game([2, 3])
+  g.players[0].position = 38
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 3)
+  assert.equal(g.players[0].money, START_MONEY + SALARY)
+  assert.equal(g.phase, 'buy')
+  assert.equal(g.log.filter((line) => line.includes('500')).length, 0)
+
+  g = game([3, 2])
   g.players[0].position = 35
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].position, 0)
-  assert.equal(g.players[0].money, 1700)
+  assert.equal(g.players[0].money, START_MONEY + GO_LANDING)
   assert.equal(g.phase, 'post_roll')
+  assert.equal(g.log.filter((line) => /passes Platform/.test(line)).length, 0)
+  assert.match(g.log.at(-1), /lands on Platform 9¾ and collects 500/)
 
   g = game([1, 1])
   g.players[0].position = 38
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].position, 0)
-  assert.equal(g.players[0].money, 1700)
+  assert.equal(g.players[0].money, START_MONEY + DOUBLE_ONES + GO_LANDING)
   assert.equal(g.phase, 'pre_roll')
+  assert.equal(g.log.filter((line) => /collects 500/.test(line)).length, 2)
+  assert.equal(g.log.filter((line) => /passes Platform/.test(line)).length, 0)
 })
 
 test('buying, declining into an auction, and rent', () => {
@@ -83,7 +95,7 @@ test('buying, declining into an auction, and rent', () => {
   assert.equal(fails(g, 'b', { type: 'buy' }), 'Not your purchase')
   g = must(g, 'a', { type: 'buy' })
   assert.equal(g.ownership[3].ownerId, 'a')
-  assert.equal(g.players[0].money, 1440)
+  assert.equal(g.players[0].money, 1420)
 
   g = game([1, 2])
   g = must(g, 'a', { type: 'roll' })
@@ -92,15 +104,15 @@ test('buying, declining into an auction, and rent', () => {
   g = must(g, 'a', { type: 'auction_pass' })
   g = must(g, 'b', { type: 'bid', amount: 50 })
   assert.equal(g.ownership[3].ownerId, 'b')
-  assert.equal(g.players[1].money, 1450)
+  assert.equal(g.players[1].money, 1430)
   assert.equal(g.phase, 'post_roll')
   assert.equal(g.players[g.current].id, 'a')
 
   g = game([1, 2])
   g.ownership[3].ownerId = 'b'
   g = must(g, 'a', { type: 'roll' })
-  assert.equal(g.players[0].money, 1496)
-  assert.equal(g.players[1].money, 1504)
+  assert.equal(g.players[0].money, 1476)
+  assert.equal(g.players[1].money, 1484)
 })
 
 test('a full color set doubles bare rent until a sister deed is mortgaged', () => {
@@ -108,15 +120,15 @@ test('a full color set doubles bare rent until a sister deed is mortgaged', () =
   g.ownership[1].ownerId = 'b'
   g.ownership[3].ownerId = 'b'
   g = must(g, 'a', { type: 'roll' })
-  assert.equal(g.players[0].money, 1492)
-  assert.equal(g.players[1].money, 1508)
+  assert.equal(g.players[0].money, 1472)
+  assert.equal(g.players[1].money, 1488)
 
   g = game([1, 2])
   g.ownership[1].ownerId = 'b'
   g.ownership[1].mortgaged = true
   g.ownership[3].ownerId = 'b'
   g = must(g, 'a', { type: 'roll' })
-  assert.equal(g.players[0].money, 1496)
+  assert.equal(g.players[0].money, 1476)
 })
 
 test('houses, hotels, even building, and the bank limits', () => {
@@ -126,7 +138,7 @@ test('houses, hotels, even building, and the bank limits', () => {
   g = must(g, 'a', { type: 'develop', build: [16, 18, 19] })
   assert.equal(g.ownership[16].level, 1)
   assert.equal(g.bankHouses, 29)
-  assert.equal(g.players[0].money, 1500 - 300)
+  assert.equal(g.players[0].money, START_MONEY - 300)
 
   for (const id of [16, 18, 19]) g.ownership[id].level = 4
   g.bankHouses = 20
@@ -182,28 +194,28 @@ test('routes and works charge the classic dice and count rents', () => {
   let g = game([2, 3])
   g.ownership[5].ownerId = 'b'
   g = must(g, 'a', { type: 'roll' })
-  assert.equal(g.players[0].money, 1475)
+  assert.equal(g.players[0].money, 1455)
 
   g = game([2, 3])
   g.ownership[5].ownerId = 'b'
   g.ownership[15].ownerId = 'b'
   g.ownership[15].mortgaged = true
   g = must(g, 'a', { type: 'roll' })
-  assert.equal(g.players[0].money, 1450)
+  assert.equal(g.players[0].money, 1430)
 
   g = game([2, 3])
   g.players[0].position = 7
   g.ownership[12].ownerId = 'b'
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].position, 12)
-  assert.equal(g.players[0].money, 1480)
+  assert.equal(g.players[0].money, 1460)
 
   g = game([2, 3])
   g.players[0].position = 7
   g.ownership[12].ownerId = 'b'
   g.ownership[28].ownerId = 'b'
   g = must(g, 'a', { type: 'roll' })
-  assert.equal(g.players[0].money, 1450)
+  assert.equal(g.players[0].money, 1430)
 })
 
 test('three doubles go to Azkaban without moving or collecting salary', () => {
@@ -214,7 +226,7 @@ test('three doubles go to Azkaban without moving or collecting salary', () => {
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].jailed, true)
   assert.equal(g.players[0].position, 10)
-  assert.equal(g.players[0].money, 1500)
+  assert.equal(g.players[0].money, START_MONEY)
   assert.equal(g.players[g.current].id, 'b')
   assert.equal(g.diceQueue.length, 0)
 })
@@ -226,7 +238,7 @@ test('Azkaban: fine, pardon, doubles, and the third failed roll', () => {
   g.phase = 'jail'
   g = must(g, 'a', { type: 'jail', choice: 'pay' })
   assert.equal(g.players[0].jailed, false)
-  assert.equal(g.players[0].money, 1450)
+  assert.equal(g.players[0].money, 1430)
   assert.equal(g.phase, 'pre_roll')
 
   g = game()
@@ -268,7 +280,7 @@ test('Azkaban: fine, pardon, doubles, and the third failed roll', () => {
   g = must(g, 'a', { type: 'jail', choice: 'roll' })
   assert.equal(g.players[0].jailed, false)
   assert.equal(g.players[0].position, 13)
-  assert.equal(g.players[0].money, 1450)
+  assert.equal(g.players[0].money, 1430)
   assert.equal(g.phase, 'buy')
 })
 
@@ -278,7 +290,8 @@ test('Dementor\'s Gate and the Room of Requirement', () => {
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].jailed, true)
   assert.equal(g.players[0].position, 10)
-  assert.equal(g.players[0].money, 1500)
+  assert.equal(g.players[0].money, START_MONEY + DOUBLE_ONES)
+  assert.equal(g.pot, 0)
   assert.equal(g.extraRoll, false)
   assert.equal(g.players[g.current].id, 'b')
 
@@ -286,45 +299,51 @@ test('Dementor\'s Gate and the Room of Requirement', () => {
   g.players[0].position = 18
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].position, 20)
-  assert.equal(g.players[0].money, 1500)
+  assert.equal(g.players[0].money, START_MONEY + DOUBLE_ONES)
+  assert.equal(g.pot, 0)
+  assert.match(g.log.at(-1), /middle pot is empty/)
 })
 
 test('Ministry levy can be 200 or 10% of worth, and the wand permit is 75', () => {
   let g = game([1, 3])
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.phase, 'tax')
-  assert.equal(legal(g, 'a').taxPercentAmount, 150)
+  assert.equal(legal(g, 'a').taxPercentAmount, 148)
   g = must(g, 'a', { type: 'tax', choice: 'percent' })
-  assert.equal(g.players[0].money, 1350)
+  assert.equal(g.players[0].money, 1332)
+  assert.equal(g.pot, 148)
 
   g = game([1, 3])
   g = must(g, 'a', { type: 'roll' })
   g.ownership[39].ownerId = 'a'
-  assert.equal(totalWorth(g, g.players[0]), 1900)
+  assert.equal(totalWorth(g, g.players[0]), 1880)
   g = must(g, 'a', { type: 'tax', choice: 'flat' })
-  assert.equal(g.players[0].money, 1300)
+  assert.equal(g.players[0].money, 1280)
+  assert.equal(g.pot, 200)
 
   g = game([1, 1])
   g.players[0].position = 36
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].position, 38)
-  assert.equal(g.players[0].money, 1425)
+  assert.equal(g.players[0].money, START_MONEY + DOUBLE_ONES - 75)
+  assert.equal(g.pot, 75)
+  assert.match(g.log.join('\n'), /into the middle pot/)
 })
 
 test('mortgage pays half and lifting it costs 10% more', () => {
   let g = game()
   g.ownership[5].ownerId = 'a'
   g = must(g, 'a', { type: 'mortgage', space: 5 })
-  assert.equal(g.players[0].money, 1600)
+  assert.equal(g.players[0].money, 1580)
   assert.equal(g.ownership[5].mortgaged, true)
   g = must(g, 'a', { type: 'unmortgage', space: 5 })
-  assert.equal(g.players[0].money, 1490)
+  assert.equal(g.players[0].money, 1470)
   assert.equal(g.ownership[5].mortgaged, false)
 
   g.ownership[37].ownerId = 'a'
   g = must(g, 'a', { type: 'mortgage', space: 37 })
   g = must(g, 'a', { type: 'unmortgage', space: 37 })
-  assert.equal(g.players[0].money, 1490 + 175 - 193)
+  assert.equal(g.players[0].money, 1470 + 175 - 193)
 
   g = game()
   g.ownership[6].ownerId = 'a'
@@ -346,15 +365,16 @@ test('Owl Post and Gringotts cards', () => {
   scriptDeck(g, 'chance', ['op-go'])
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].position, 0)
-  assert.equal(g.players[0].money, 1700)
+  assert.equal(g.players[0].money, START_MONEY + GO_LANDING)
+  assert.equal(g.log.filter((line) => /passes Platform/.test(line)).length, 0)
 
   g = game([3, 4, 5, 5])
   scriptDeck(g, 'chance', ['op-util'])
   g.ownership[12].ownerId = 'b'
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].position, 12)
-  assert.equal(g.players[0].money, 1400)
-  assert.equal(g.players[1].money, 1600)
+  assert.equal(g.players[0].money, 1380)
+  assert.equal(g.players[1].money, 1580)
   assert.equal(g.diceQueue.length, 0)
 
   g = game([3, 4, 5, 5])
@@ -369,8 +389,8 @@ test('Owl Post and Gringotts cards', () => {
   g.ownership[5].ownerId = 'b'
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].position, 5)
-  assert.equal(g.players[0].money, 1650)
-  assert.equal(g.players[1].money, 1550)
+  assert.equal(g.players[0].money, 1630)
+  assert.equal(g.players[1].money, 1530)
 
   g = game([1, 5])
   g.players[0].position = 11
@@ -390,21 +410,21 @@ test('Owl Post and Gringotts cards', () => {
   assert.equal(g.pending.amount, 10)
   g = must(g, 'b', { type: 'bankrupt' })
   assert.equal(g.players[1].bankrupt, true)
-  assert.equal(g.players[2].money, 1490)
-  assert.equal(g.players[0].money, 1513)
+  assert.equal(g.players[2].money, 1470)
+  assert.equal(g.players[0].money, 1493)
   assert.notEqual(g.phase, 'game_over')
 
   g = game([3, 4])
   scriptDeck(g, 'chance', ['op-chair'])
   g = must(g, 'a', { type: 'roll' })
-  assert.equal(g.players[0].money, 1450)
-  assert.equal(g.players[1].money, 1550)
+  assert.equal(g.players[0].money, 1430)
+  assert.equal(g.players[1].money, 1530)
 
   g = game([3, 4])
   scriptDeck(g, 'chance', ['op-jail'])
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.players[0].jailed, true)
-  assert.equal(g.players[0].money, 1500)
+  assert.equal(g.players[0].money, START_MONEY)
   assert.equal(g.players[g.current].id, 'b')
 
   g = game([3, 4])
@@ -418,7 +438,7 @@ test('Owl Post and Gringotts cards', () => {
   g.bankHouses -= 4
   g.bankHotels -= 1
   g = must(g, 'a', { type: 'roll' })
-  assert.equal(g.players[0].money, 1500 - 25 * 4 - 100)
+  assert.equal(g.players[0].money, START_MONEY - 25 * 4 - 100)
 })
 
 test('trades move deeds, galleons, and pardons, and block built color sets', () => {
@@ -439,8 +459,8 @@ test('trades move deeds, galleons, and pardons, and block built color sets', () 
   assert.equal(fails(g, 'a', { type: 'roll' }), 'A trade offer is waiting')
   g = must(g, 'b', { type: 'trade_accept' })
   assert.equal(g.ownership[3].ownerId, 'b')
-  assert.equal(g.players[0].money, 1600)
-  assert.equal(g.players[1].money, 1400)
+  assert.equal(g.players[0].money, 1580)
+  assert.equal(g.players[1].money, 1380)
   assert.deepEqual(g.players[1].jailCards, ['chance'])
 
   g = game()
@@ -470,7 +490,7 @@ test('trades move deeds, galleons, and pardons, and block built color sets', () 
   g = must(g, 'b', { type: 'trade_accept' })
   assert.equal(g.ownership[5].ownerId, 'b')
   assert.equal(g.ownership[5].mortgaged, true)
-  assert.equal(g.players[1].money, 1490)
+  assert.equal(g.players[1].money, 1470)
 })
 
 test('raising money to pay rent, then bankruptcy ends a two-player match', () => {
@@ -483,26 +503,127 @@ test('raising money to pay rent, then bankruptcy ends a two-player match', () =>
   g = must(g, 'a', { type: 'mortgage', space: 5 })
   g = must(g, 'a', { type: 'pay_debt' })
   assert.equal(g.players[0].money, 96)
-  assert.equal(g.players[1].money, 1504)
+  assert.equal(g.players[1].money, 1484)
 
-  g = game([1, 1])
+  g = game([1, 2])
   g.players[0].money = 10
-  g.players[0].position = 37
+  g.players[0].position = 36
   g.ownership[39].ownerId = 'b'
   g = must(g, 'a', { type: 'roll' })
   assert.equal(g.phase, 'debt')
   g = must(g, 'a', { type: 'bankrupt' })
   assert.equal(g.phase, 'game_over')
   assert.equal(g.winnerId, 'b')
-  assert.equal(g.players[1].money, 1510)
+  assert.equal(g.players[1].money, 1490)
 
-  g = game([1, 1])
+  g = game([1, 2])
   g.players[0].money = 10
-  g.players[0].position = 36
+  g.players[0].position = 35
   g = must(g, 'a', { type: 'roll' })
   g = must(g, 'a', { type: 'bankrupt' })
   assert.equal(g.winnerId, 'b')
   assert.equal(g.ownership[39].ownerId, null)
+})
+
+test('house rules: the middle pot, a direct landing on GO, double ones, and 1,480 Galleons', () => {
+  const fresh = game()
+  assert.equal(fresh.players[0].money, START_MONEY)
+  assert.equal(fresh.players[1].money, START_MONEY)
+  assert.equal(fresh.pot, 0)
+
+  let g = game([2, 1, 1, 2])
+  g.players[0].position = 35
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 38)
+  assert.equal(g.pot, 75)
+  assert.equal(g.players[0].money, START_MONEY - 75)
+  assert.match(g.log.at(-1), /into the middle pot for Wand Permit/)
+  g = must(g, 'a', { type: 'end_turn' })
+  g.players[1].position = 17
+  g = must(g, 'b', { type: 'roll' })
+  assert.equal(g.players[1].position, 20)
+  assert.equal(g.players[1].money, START_MONEY + 75)
+  assert.equal(g.pot, 0)
+  assert.match(g.log.at(-1), /Room of Requirement and collects 75 Galleons from the middle pot/)
+
+  g = game([2, 1])
+  g.players[0].position = 35
+  g.players[0].money = 40
+  g.ownership[5].ownerId = 'a'
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.phase, 'debt')
+  assert.equal(g.pot, 0)
+  g = must(g, 'a', { type: 'mortgage', space: 5 })
+  g = must(g, 'a', { type: 'pay_debt' })
+  assert.equal(g.pot, 75)
+  assert.equal(g.players[0].money, 65)
+  assert.match(g.log.at(-1), /into the middle pot/)
+
+  g = game([1, 3])
+  g.pot = 75
+  g = must(g, 'a', { type: 'roll' })
+  g = must(g, 'a', { type: 'tax', choice: 'flat' })
+  assert.equal(g.pot, 275)
+  assert.match(g.log.at(-1), /into the middle pot for the Ministry levy/)
+
+  g = game([1, 2])
+  g.players[0].position = 33
+  scriptDeck(g, 'chance', ['op-express'])
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 5)
+  assert.equal(g.players[0].money, START_MONEY + SALARY)
+  assert.equal(g.pot, 0)
+  assert.equal(g.log.filter((line) => /collects 500/.test(line)).length, 0)
+
+  g = game([1, 2])
+  g.players[0].position = 14
+  scriptDeck(g, 'chest', ['gg-go'])
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 0)
+  assert.equal(g.players[0].money, START_MONEY + GO_LANDING)
+  assert.equal(g.log.filter((line) => /passes Platform/.test(line)).length, 0)
+  assert.equal(g.log.filter((line) => /collects 500/.test(line)).length, 1)
+
+  g = game([1, 1])
+  g.players[0].position = 4
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 6)
+  assert.equal(g.players[0].money, START_MONEY + DOUBLE_ONES)
+  assert.equal(g.extraRoll, true)
+  assert.equal(g.phase, 'buy')
+  assert.match(g.log.join('\n'), /double ones and collects 500/)
+
+  g = game([5, 5, 5, 5, 1, 1])
+  g = must(g, 'a', { type: 'roll' })
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 20)
+  assert.equal(g.players[0].money, START_MONEY)
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].jailed, true)
+  assert.equal(g.players[0].position, 10)
+  assert.equal(g.players[0].money, START_MONEY + DOUBLE_ONES)
+  assert.equal(g.players[g.current].id, 'b')
+  assert.match(g.log.join('\n'), /double ones and collects 500/)
+  assert.match(g.log.join('\n'), /three doubles/)
+
+  g = game([1, 1])
+  g.players[0].jailed = true
+  g.players[0].position = 10
+  g.phase = 'jail'
+  g = must(g, 'a', { type: 'jail', choice: 'roll' })
+  assert.equal(g.players[0].jailed, false)
+  assert.equal(g.players[0].position, 12)
+  assert.equal(g.extraRoll, false)
+  assert.equal(g.players[0].money, START_MONEY + DOUBLE_ONES)
+
+  g = game([3, 4, 1, 1])
+  scriptDeck(g, 'chance', ['op-util'])
+  g.ownership[12].ownerId = 'b'
+  g = must(g, 'a', { type: 'roll' })
+  assert.equal(g.players[0].position, 12)
+  assert.equal(g.players[0].money, START_MONEY + DOUBLE_ONES - 20)
+  assert.equal(g.players[1].money, START_MONEY + 20)
+  assert.match(g.log.join('\n'), /double ones and collects 500/)
 })
 
 test('the public view hides the decks and the next roll', () => {
@@ -512,6 +633,7 @@ test('the public view hides the decks and the next roll', () => {
   assert.equal(pub.diceQueue, undefined)
   assert.equal(pub.rng, undefined)
   assert.equal(pub.chanceLeft, 16)
+  assert.equal(pub.pot, 0)
   assert.equal(g.diceQueue.length, 4)
   audit(g)
 })

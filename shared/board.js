@@ -1,7 +1,9 @@
 /** Board, cards, and constants for Galleon Alley. */
 
-export const START_MONEY = 1500
+export const START_MONEY = 1480
 export const SALARY = 200
+export const GO_LANDING = 500
+export const DOUBLE_ONES = 500
 export const JAIL_FINE = 50
 export const MAX_HOUSES = 32
 export const MAX_HOTELS = 12
@@ -137,7 +139,7 @@ export function interestOn(mortgage) {
 
 /** Owl Post — the unexpected-news deck. Effects match the familiar 16-card set. */
 export const CHANCE = [
-  { id: 'op-go', text: 'Advance to Platform 9¾. Collect 200 Galleons.', effect: { type: 'advance', to: 0 } },
+  { id: 'op-go', text: 'Advance to Platform 9¾. Collect 500 Galleons.', effect: { type: 'advance', to: 0 } },
   { id: 'op-forest', text: 'Advance to the Forbidden Forest.', effect: { type: 'advance', to: 39 } },
   { id: 'op-burrow', text: 'The Burrow needs you. Advance to The Burrow. If you pass Platform 9¾, collect 200 Galleons.', effect: { type: 'advance', to: 24 } },
   { id: 'op-hogsmeade', text: 'Advance to Hogsmeade. If you pass Platform 9¾, collect 200 Galleons.', effect: { type: 'advance', to: 11 } },
@@ -157,7 +159,7 @@ export const CHANCE = [
 
 /** Gringotts notices — the windfall-and-bill deck. */
 export const CHEST = [
-  { id: 'gg-go', text: 'Advance to Platform 9¾. Collect 200 Galleons.', effect: { type: 'advance', to: 0 } },
+  { id: 'gg-go', text: 'Advance to Platform 9¾. Collect 500 Galleons.', effect: { type: 'advance', to: 0 } },
   { id: 'gg-error', text: 'Bank error in your favour. Collect 200 Galleons.', effect: { type: 'money', amount: 200 } },
   { id: 'gg-healer', text: "Healer's fee. Pay 50 Galleons.", effect: { type: 'money', amount: -50 } },
   { id: 'gg-stock', text: 'From the sale of potion stock you receive 50 Galleons.', effect: { type: 'money', amount: 50 } },

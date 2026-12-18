@@ -1,6 +1,8 @@
 import {
   CHANCE,
   CHEST,
+  DOUBLE_ONES,
+  GO_LANDING,
   GROUPS,
   INCOME_FLAT,
   JAIL_FINE,
@@ -120,6 +122,7 @@ export function createGame(players, { seed = 1, shuffleTurn = true } = {}) {
     chanceDeck: [],
     chestDeck: [],
     extraRoll: false,
+    pot: 0,
     diceQueue: [],
     rng: seed >>> 0,
     pending: null,
@@ -148,6 +151,7 @@ export function createGame(players, { seed = 1, shuffleTurn = true } = {}) {
 
 export function apply(state, playerId, action) {
   const next = structuredClone(state)
+  if (!Number.isInteger(next.pot) || next.pot < 0) next.pot = 0
   const err = dispatch(next, playerId, action)
   if (err) return { ok: false, error: err, state }
   audit(next)
@@ -211,8 +215,25 @@ function doRoll(state, player) {
   return performRoll(state, player)
 }
 
+function awardDoubleOnes(state, player, d1, d2) {
+  if (d1 !== 1 || d2 !== 1) return
+  player.money += DOUBLE_ONES
+  log(state, `${player.name} rolls double ones and collects ${DOUBLE_ONES} Galleons.`)
+}
+
+function passGo(state, player) {
+  player.money += SALARY
+  log(state, `${player.name} passes Platform 9¾ and collects ${SALARY} Galleons.`)
+}
+
+function landOnGo(state, player) {
+  player.money += GO_LANDING
+  log(state, `${player.name} lands on Platform 9¾ and collects ${GO_LANDING} Galleons.`)
+}
+
 function performRoll(state, player) {
   const [d1, d2] = rollPair(state, 'move')
+  awardDoubleOnes(state, player, d1, d2)
   if (d1 === d2) {
     player.doubles += 1
     if (player.doubles >= 3) {
@@ -238,10 +259,7 @@ function moveForward(state, player, steps) {
   for (let s = 0; s < steps; s++) {
     pos = (pos + 1) % 40
     path.push(pos)
-    if (pos === 0) {
-      player.money += SALARY
-      log(state, `${player.name} passes Platform 9¾ and collects ${SALARY} Galleons.`)
-    }
+    if (pos === 0 && s < steps - 1) passGo(state, player)
   }
   player.position = pos
   rememberMove(state, player.id, from, path, pos, false)
@@ -262,10 +280,7 @@ function moveTo(state, player, dest, opts = {}) {
     for (let i = 0; i < dist; i++) {
       pos = (pos + 1) % 40
       path.push(pos)
-      if (pos === 0) {
-        player.money += SALARY
-        log(state, `${player.name} passes Platform 9¾ and collects ${SALARY} Galleons.`)
-      }
+      if (pos === 0 && i < dist - 1) passGo(state, player)
     }
   }
   player.position = dest
@@ -305,15 +320,26 @@ function sendToJail(state, player, reason) {
 function land(state, player, pos, opts) {
   if (state.phase === 'game_over') return
   const space = SPACES[pos]
-  if (space.kind !== 'go' && space.kind !== 'gotojail') {
+  if (space.kind !== 'go' && space.kind !== 'gotojail' && space.kind !== 'free') {
     log(state, `${player.name} lands on ${space.name}.`)
   }
   switch (space.kind) {
     case 'go':
-    case 'free':
-      if (space.kind === 'free') log(state, 'The Room of Requirement is empty. Nothing happens.')
+      landOnGo(state, player)
       finishMove(state)
       return
+    case 'free': {
+      const pot = state.pot || 0
+      if (pot > 0) {
+        player.money += pot
+        state.pot = 0
+        log(state, `${player.name} lands on the Room of Requirement and collects ${pot} Galleons from the middle pot.`)
+      } else {
+        log(state, `${player.name} lands on the Room of Requirement. The middle pot is empty.`)
+      }
+      finishMove(state)
+      return
+    }
     case 'jail':
       log(state, `${player.name} is just visiting Azkaban.`)
       finishMove(state)
@@ -331,7 +357,7 @@ function land(state, player, pos, opts) {
         log(state, `${player.name} owes the Ministry: ${INCOME_FLAT} Galleons, or 10% (${percent}).`)
         return
       }
-      charge(state, player.id, space.amount, null, space.name, { type: 'finish_move' })
+      charge(state, player.id, space.amount, null, space.name, { type: 'finish_move', toPot: true })
       return
     case 'chance':
     case 'chest':
@@ -449,6 +475,7 @@ function applyCard(state, player, effect) {
           const [d1, d2] = rollPair(state, 'utility')
           opts.diceSum = d1 + d2
           log(state, `${player.name} rolls ${d1} + ${d2} for the works.`)
+          awardDoubleOnes(state, player, d1, d2)
         }
       }
       moveTo(state, player, dest, opts)
@@ -701,6 +728,7 @@ function doJail(state, player, action) {
 
 function jailRoll(state, player) {
   const [d1, d2] = rollPair(state, 'jail')
+  awardDoubleOnes(state, player, d1, d2)
   if (d1 === d2) {
     player.jailed = false
     player.jailTurns = 0
@@ -739,7 +767,7 @@ function doTax(state, player, choice) {
     amount = Math.round(worth * 0.1)
     reason = `the Ministry levy (10% of ${worth})`
   } else return 'Choose a levy'
-  charge(state, player.id, amount, null, reason, { type: 'finish_move' })
+  charge(state, player.id, amount, null, reason, { type: 'finish_move', toPot: true })
   return null
 }
 
@@ -754,10 +782,13 @@ function charge(state, debtorId, amount, creditorId, reason, resume) {
     return
   }
   const creditor = creditorId ? getPlayer(state, creditorId) : null
-  const who = creditor && !creditor.bankrupt ? ` to ${creditor.name}` : ''
+  const paidToCreditor = Boolean(creditor && !creditor.bankrupt)
+  const toPot = Boolean(resume?.toPot) && !paidToCreditor
+  const who = paidToCreditor ? ` to ${creditor.name}` : toPot ? ' into the middle pot' : ''
   if (debtor.money >= amount) {
     debtor.money -= amount
-    if (creditor && !creditor.bankrupt) creditor.money += amount
+    if (paidToCreditor) creditor.money += amount
+    else if (toPot) state.pot += amount
     log(state, `${debtor.name} pays ${amount} Galleons${who} for ${reason}.`)
     resumeApply(state, resume)
     return
@@ -766,12 +797,14 @@ function charge(state, debtorId, amount, creditorId, reason, resume) {
   state.pending = {
     kind: 'debt',
     debtorId,
-    creditorId: creditor && !creditor.bankrupt ? creditorId : null,
+    creditorId: paidToCreditor ? creditorId : null,
     amount,
     reason,
+    toPot,
     resume,
   }
-  log(state, `${debtor.name} owes ${amount} Galleons${who} for ${reason}, and must raise it or go bankrupt.`)
+  const owedTo = paidToCreditor ? ` to ${creditor.name}` : ''
+  log(state, `${debtor.name} owes ${amount} Galleons${owedTo} for ${reason}, and must raise it or go bankrupt.`)
 }
 
 function payDebt(state, player) {
@@ -780,13 +813,14 @@ function payDebt(state, player) {
   if (debt.debtorId !== player.id) return 'This debt is not yours'
   if (player.money < debt.amount) return 'You still cannot pay'
   const resume = debt.resume
+  const toPot = Boolean(debt.toPot) && !debt.creditorId
   player.money -= debt.amount
   if (debt.creditorId) {
     const creditor = getPlayer(state, debt.creditorId)
     if (creditor && !creditor.bankrupt) creditor.money += debt.amount
-  }
+  } else if (toPot) state.pot += debt.amount
   const creditor = debt.creditorId ? getPlayer(state, debt.creditorId) : null
-  const who = creditor ? ` to ${creditor.name}` : ''
+  const who = creditor ? ` to ${creditor.name}` : toPot ? ' into the middle pot' : ''
   log(state, `${player.name} pays ${debt.amount} Galleons${who}.`)
   state.pending = null
   resumeApply(state, resume)
@@ -1446,6 +1480,7 @@ export function toPublicState(state) {
   copy.chestLeft = copy.chestDeck.length
   delete copy.chanceDeck
   delete copy.chestDeck
+  if (!Number.isInteger(copy.pot) || copy.pot < 0) copy.pot = 0
   if (copy.pending && copy.pending.resume) delete copy.pending.resume
   return copy
 }
@@ -1465,6 +1500,7 @@ export function audit(state) {
   if (houses !== MAX_HOUSES) throw new Error(`houses ${houses}`)
   if (hotels !== MAX_HOTELS) throw new Error(`hotels ${hotels}`)
   if (state.bankHouses < 0 || state.bankHotels < 0) throw new Error('negative bank')
+  if (!Number.isInteger(state.pot) || state.pot < 0) throw new Error('pot')
   for (const p of state.players) {
     if (p.money < 0 || !Number.isInteger(p.money)) throw new Error(`money ${p.name}`)
     if (p.position < 0 || p.position > 39) throw new Error('position')

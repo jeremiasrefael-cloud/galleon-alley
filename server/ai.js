@@ -79,6 +79,7 @@ function debtAction(state, player, L) {
 }
 
 function taxAction(L) {
+  // The levy goes into the shared middle pot, so the smaller bill is still the better payment.
   if (L.taxPercentAmount != null && L.taxPercentAmount < L.taxFlatAmount) return { type: 'tax', choice: 'percent' }
   return { type: 'tax', choice: 'flat' }
 }

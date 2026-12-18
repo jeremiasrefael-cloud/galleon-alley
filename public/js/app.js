@@ -32,6 +32,8 @@ const ui = {
   seenCard: 0,
   seenMove: 0,
   diceSeen: 0,
+  logSeen: 0,
+  potPulse: false,
   diceRolling: false,
   animPos: {},
   animating: false,
@@ -223,23 +225,33 @@ async function onState(msg) {
   ui.reconnecting = false
   const first = !model
   const prevTurn = model?.game?.turn
+  const prevLog = model?.game?.log || []
+  const prevPot = model?.game?.pot || 0
   model = msg
-  if (msg.game && prevTurn > 1 && msg.game.turn === 1) {
+  const restarted = Boolean(msg.game && prevTurn > 1 && msg.game.turn === 1)
+  if (restarted) {
     ui.modal = null
     ui.dismissWin = false
     ui.seenCard = 0
     ui.seenMove = 0
     ui.diceSeen = 0
+    ui.logSeen = msg.game.log?.length || 0
+    ui.potPulse = false
   }
   if (first || !msg.game) {
     if (msg.game) {
       ui.seenCard = msg.game.lastCard?.seq || 0
       ui.seenMove = msg.game.lastMove?.id || 0
       ui.diceSeen = msg.game.lastDice?.seq || 0
+      ui.logSeen = msg.game.log?.length || 0
       syncPos(msg.game)
     }
     render()
     return
+  }
+  if (!restarted) {
+    announceHouseRules(prevLog, msg.game.log || [])
+    ui.potPulse = (msg.game.pot || 0) !== prevPot
   }
   const dice = msg.game.lastDice
   if (dice && dice.seq !== ui.diceSeen) {
@@ -275,6 +287,13 @@ async function runMove(move) {
     await sleep(move.teleport ? 160 : 110)
   }
   if (gen === animGen) ui.animating = false
+}
+
+function announceHouseRules(previous, next) {
+  const added = next.length >= previous.length ? next.slice(previous.length) : next.slice(-4)
+  ui.logSeen = next.length
+  const notable = added.filter((line) => /middle pot|double ones|lands on Platform 9¾/i.test(line))
+  if (notable.length) toast(notable.at(-1))
 }
 
 function send(msg) {
@@ -339,7 +358,7 @@ function spaceHtml(i) {
     owner ? `--owner:${owner.color}` : '',
   ].filter(Boolean).join(';')
   let inner
-  if (space.kind === 'go') inner = `<span class="label">GO<small>Collect 200</small></span>`
+  if (space.kind === 'go') inner = `<span class="label">GO<small>Pass 200</small><small>Land 500</small></span>`
   else if (space.kind === 'jail') inner = `<span class="label">AZKABAN<small>Just visiting</small></span>`
   else if (space.kind === 'free') inner = `<span class="label">ROOM<small>of Requirement</small></span>`
   else if (space.kind === 'gotojail') inner = `<span class="label">TO<small>Azkaban</small></span>`
@@ -361,7 +380,10 @@ function boardHtml() {
   return `
     ${SPACES.map((_, i) => spaceHtml(i)).join('')}
     <div class="center">
-      <div class="monogram">GA</div>
+      <div class="pot${ui.potPulse ? ' pulse' : ''}" aria-live="polite" aria-label="Middle pot ${galleons(game.pot || 0)}">
+        <span class="pot-kicker">Middle pot</span>
+        <strong class="pot-amount">${galleons(game.pot || 0)}</strong>
+      </div>
       <div class="dice" aria-live="polite">
         ${dieFace(dice?.d1 || 0, rolling)}
         ${dieFace(dice?.d2 || 0, rolling)}
@@ -446,7 +468,7 @@ function actionHtml() {
       ${cards.join('')}`
   } else if (game.phase === 'tax' && mine) {
     title = 'Ministry levy'
-    body = `<p class="price">Pay a flat sum, or 10% of what you are worth.</p>
+    body = `<p class="price">Pay a flat sum, or 10% of what you are worth. The Galleons go into the middle pot.</p>
       <button class="primary" id="taxFlat" data-act="tax-flat">Pay ${galleons(L.taxFlatAmount)}</button>
       <button class="ghost" id="taxPercent" data-act="tax-percent">Pay 10% · ${galleons(L.taxPercentAmount)}</button>`
   } else if (game.phase === 'debt' && mine) {
@@ -495,12 +517,12 @@ function deedHtml(index) {
   } else if (space.kind === 'utility') {
     body = `<p>If one works is owned, rent is 4 times the dice. If both are owned, rent is 10 times the dice.</p><p>Deed ${galleons(space.price)}. Owner: ${esc(owner)}${record?.mortgaged ? ' · mortgaged' : ''}.</p>`
   } else if (space.kind === 'tax' && space.tax === 'income') {
-    body = '<p>Pay 200 Galleons, or 10% of your worth. Worth counts your Galleons, the printed price of every deed you hold, and what you paid for houses and hotels.</p>'
+    body = '<p>Pay 200 Galleons, or 10% of your worth. Worth counts your Galleons, the printed price of every deed you hold, and what you paid for houses and hotels. The payment goes into the middle pot.</p>'
   } else if (space.kind === 'tax') {
-    body = `<p>Pay ${galleons(space.amount)} for a wand permit.</p>`
-  } else if (space.kind === 'go') body = '<p>Pass or land here and collect 200 Galleons. Landing here does not pay double.</p>'
-  else if (space.kind === 'jail') body = '<p>Passing through is only a visit. If you were sent here, pay 50 Galleons, use a pardon, or roll doubles. On the third miss you pay 50 and move the roll you just threw. A double that frees you does not grant another turn.</p>'
-  else if (space.kind === 'free') body = '<p>The room is empty. Nothing is collected here.</p>'
+    body = `<p>Pay ${galleons(space.amount)} for a wand permit. The payment goes into the middle pot.</p>`
+  } else if (space.kind === 'go') body = '<p>Passing Platform 9¾ pays 200 Galleons. Landing directly on it pays 500 Galleons in all, not 200 and then 500. A card that advances you here lands you on it and pays 500.</p>'
+  else if (space.kind === 'jail') body = '<p>Passing through is only a visit. If you were sent here, pay 50 Galleons, use a pardon, or roll doubles. On the third miss you pay 50 and move the roll you just threw. A double that frees you does not grant another turn. Double ones still pay 500 Galleons.</p>'
+  else if (space.kind === 'free') body = `<p>The middle pot holds ${galleons(model.game.pot || 0)}. Land here and you collect it. Ministry levies and wand permits fill the pot. Other payments still go to the vault.</p>`
   else if (space.kind === 'gotojail') body = '<p>Go to Azkaban. Do not pass Platform 9¾ and do not collect 200 Galleons. Your turn ends.</p>'
   else if (space.kind === 'chance') body = '<p>Draw an Owl Post card. The owl is full of sudden journeys, fines, and the odd pardon.</p>'
   else body = '<p>Draw a Gringotts notice. The bank sends gifts, bills, and the occasional pardon.</p>'
@@ -624,11 +646,11 @@ function tradeReviewHtml(waiting) {
 
 function rulesHtml() {
   return `<div class="sheet-top"><h2>How to play</h2><button class="tiny" data-act="close" aria-label="Close">✕</button></div>
-    <p>Each player starts with 1,500 Galleons. Pass Platform 9¾ and collect 200. Roll both dice. Doubles let you roll again. Three doubles in a row send you to Azkaban. The host can add computer players. They buy, bid, build, mortgage, and answer trades on their own.</p>
+    <p>Each player starts with 1,480 Galleons. Passing Platform 9¾ pays 200 Galleons. Landing directly on Platform 9¾ pays 500 Galleons in all. Roll both dice. Doubles let you roll again, and double ones (1 and 1) pay 500 Galleons at once. Three doubles in a row send you to Azkaban. The host can add computer players. They buy, bid, build, mortgage, and answer trades on their own.</p>
     <p>Landing on an unclaimed deed, you may buy it for the printed price. If you do not, it is auctioned in turn order. A bid is binding. The high bidder pays the vault.</p>
     <p>Rent is due when you land on another player's deed. A full color set with no mortgage and no buildings charges double the bare rent. Houses must stay even across the set, never more than one apart. The vault has 32 houses and 12 hotels. A hotel replaces four houses. You cannot break a hotel unless the vault has four houses to give back.</p>
     <p>Routes (the Hogwarts Express, Knight Bus, Floo Network, and Portkey Dock) charge 25, 50, 100, or 200 Galleons. Potionworks and Broomworks charge 4 times the dice, or 10 times if both are owned. An Owl Post card that sends you to a works always charges 10 times a fresh roll.</p>
-    <p>The Ministry levy is 200 Galleons or 10% of your worth, your choice. A wand permit is 75. The Room of Requirement does nothing.</p>
+    <p>The Ministry levy is 200 Galleons or 10% of your worth, your choice. A wand permit is 75. Both payments go into the pot in the middle of the board. Land on the Room of Requirement and you collect the whole pot.</p>
     <p>In Azkaban, pay 50, spend a pardon, or roll doubles. After three failed rolls you pay 50 and move that roll. A double that frees you does not earn another turn. You may still trade, build, and collect rent while you wait.</p>
     <p>Mortgage a deed for half its price. Lift the mortgage for that sum plus 10%, rounded to the nearest Galleon. Sell every house on a color set before mortgaging or trading any street in it.</p>
     <p>If you cannot pay, mortgage or sell buildings, or make a trade, then pay. If you still cannot, you are ruined. The player you owe receives your Galleons, deeds, and pardons. Houses are sold to the vault for half price and that money goes with the estate. If you owe the vault, the deeds return to it. The last player left wins.</p>
